@@ -1,51 +1,201 @@
 # AI Workflow Builder
 
-A visual workflow editor where every node is an **AI decision step that answers `YES` or `NO`**.
-The graph is drawn with **React Flow**; execution runs through **Inngest** (one durable `step.run` per visited node).
+A visual workflow editor where every decision node uses an AI model to answer **YES** or **NO** and dynamically routes execution through a connected workflow.
 
-```
-Input ─► [Is this a support request?] ─YES─► Support Node
-                     └────────NO────► [Is it about sales?] ─YES─► Sales Node
-                                                        └─NO──► General Inbox
+The graph is built using **React Flow**, while workflow execution is handled by **Inngest**. AI-powered decisions are generated using the **Groq API**.
+
+## Workflow Overview
+
+```text
+Input
+  |
+  v
+[Is this a support request?]
+  | YES                  | NO
+  v                      v
+Support Node       [Is it about sales?]
+                         | YES       | NO
+                         v           v
+                    Sales Node   General Inbox
 ```
 
 ## Features
-- **Editor**: add decision/outcome nodes, drag to connect from the green **YES** or red **NO** handle (one edge per handle), edit labels and prompts, delete with Backspace. Graph autosaves to `localStorage`.
-- **Execution**: `POST /api/runs` sends an `workflow/run.requested` event → the `run-workflow` Inngest function walks the graph, one `step.run` per node (`node-<n>-<id>`), asks the LLM, parses a strict `YES`/`NO`, follows the matching edge, and records execution order.
-- **Polish**: live node status (running / done / error), animated active edge + highlighted taken path, execution log panel, run history, JSON export/import, error handling (invalid model output throws → Inngest retries the step twice → run is marked failed), cycle guard (max 25 steps).
 
-## Setup
+### Visual Workflow Editor
+- Add decision and outcome nodes.
+- Drag and connect nodes using YES and NO handles.
+- Edit node labels and decision prompts.
+- Delete nodes and connections.
+- Automatically save workflows to localStorage.
+
+### AI-Powered Execution
+- Each decision node sends its prompt and input message to the Groq API.
+- The model returns a YES/NO decision.
+- Execution dynamically follows the corresponding YES or NO connection.
+- Inngest executes workflow steps using durable `step.run` operations.
+- Execution order and results are tracked.
+
+### Additional Features
+- Live node execution status (running, completed, error).
+- Animated active edges and highlighted execution paths.
+- Execution logs.
+- Run history.
+- JSON workflow import and export.
+- Error handling and automatic retries.
+- Cycle protection with a maximum of 25 steps.
+
+## Tech Stack
+
+- **Frontend:** Next.js, React, TypeScript
+- **Workflow Visualization:** React Flow
+- **Workflow Execution:** Inngest
+- **AI Integration:** Groq API (OpenAI-compatible SDK)
+- **Model:** `openai/gpt-oss-20b`
+- **Styling:** Tailwind CSS and shadcn-style UI components
+
+## Setup and Installation
+
+### 1. Clone the repository
+
 ```bash
-npm install
-cp .env.example .env.local      # add OPENAI_API_KEY for real LLM decisions
-npm run dev                     # terminal 1 → http://localhost:3000
-npx inngest-cli@latest dev -u http://localhost:3000/api/inngest   # terminal 2 → http://localhost:8288
-```
-Open <http://localhost:3000>, press **Run via Inngest**, and watch the run in the Inngest dashboard at :8288 too.
-
-### Environment
-| Variable | Purpose |
-|---|---|
-| `OPENAI_API_KEY` | Enables real LLM decisions. **If unset the app uses a keyword-heuristic MOCK** (clearly flagged in the UI and logs) so the graph can be tried offline. |
-| `OPENAI_MODEL` | Default `gpt-4o-mini`. |
-| `INNGEST_DEV=1` | Use the local Inngest dev server. Set `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` for production. |
-
-`.env*` is git-ignored (only `.env.example` is committed).
-
-## Structure
-```
-app/api/inngest/route.ts   Inngest serve endpoint
-app/api/runs/              POST start run · GET /[id] poll run state
-inngest/                   client + run-workflow function
-lib/llm.ts                 OpenAI call, strict YES/NO parser, mock fallback
-lib/graph.ts               traversal helpers + validation
-lib/runStore.ts            in-memory run state
-components/flow/           React Flow editor and custom nodes
-components/ui/             shadcn-style primitives (hand-written)
+git clone https://github.com/manya09921/ai-workflow.git
+cd ai-workflow
 ```
 
-## Known limitations (honest notes)
-- **Run state is in memory** (`globalThis` map). It works because the Inngest dev server calls back into the same Next.js process; it will not survive restarts or work across serverless instances. Use Postgres/Redis for production.
-- **Real OpenAI path is untested in the build environment** (no API key there). Everything else (Inngest dispatch, branching, UI) was verified end-to-end in mock mode; the OpenAI call is small and typed but should be smoke-tested with your key.
-- shadcn's CLI could not reach ui.shadcn.com from the build sandbox, so the UI primitives are hand-written in shadcn's style rather than generated.
-- Start node = the first node with no incoming edge.
+### 2. Install dependencies
+
+```powershell
+npm.cmd install
+```
+
+### 3. Configure environment variables
+
+Create a `.env.local` file in the project root using `.env.example` as a reference.
+
+Add your Groq API key:
+
+```env
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-20b
+INNGEST_DEV=1
+```
+
+Get a Groq API key from:
+https://console.groq.com/keys
+
+If `GROQ_API_KEY` is not configured, the application falls back to its mock decision mechanism.
+
+**Important:** Never commit `.env.local` or expose your API key.
+
+### 4. Start the Next.js application
+
+Open the first terminal:
+
+```powershell
+npm.cmd run dev
+```
+
+Open:
+http://localhost:3000
+
+### 5. Start the Inngest development server
+
+Open a second terminal:
+
+```powershell
+npx.cmd inngest-cli@latest dev -u http://localhost:3000/api/inngest
+```
+
+Open the Inngest dashboard:
+http://localhost:8288
+
+Keep both terminals running during development.
+
+## Testing the Workflow
+
+Open the application and enter a message.
+
+**Test 1: Customer Support**
+
+Input:
+```text
+My invoice page keeps crashing and I can't download my receipt.
+```
+
+Expected result:
+```text
+Support request? YES
+→ Support Node
+```
+
+**Test 2: Sales Enquiry**
+
+Input:
+```text
+I want to know the pricing of your enterprise plan. Can I get a demo?
+```
+
+Expected result:
+```text
+Support request? NO
+→ Sales interest? YES
+→ Sales Node
+```
+
+**Test 3: General Message**
+
+Input:
+```text
+Hello, I hope you are having a great day. Just wanted to say thank you!
+```
+
+Expected result:
+```text
+Support request? NO
+→ Sales interest? NO
+→ General Inbox
+```
+
+All three workflow paths have been successfully tested with the Groq API and Inngest.
+
+## Project Structure
+
+```text
+app/
+  api/
+    inngest/          Inngest serve endpoint
+    runs/             Workflow execution API
+
+components/
+  flow/               React Flow editor and custom nodes
+  ui/                 UI components
+
+inngest/
+  client and workflow execution functions
+
+lib/
+  llm.ts              Groq integration and YES/NO parsing
+  graph.ts            Graph traversal and validation
+  runStore.ts         In-memory execution state
+
+.env.example          Environment variable template
+```
+
+## Known Limitations
+
+- **In-memory run storage:** Execution state is maintained in memory and does not persist across server restarts. A production deployment should use persistent storage such as PostgreSQL or Redis.
+- **Local development setup:** The current Inngest configuration is intended for local development. Production deployment requires appropriate Inngest configuration.
+- **UI components:** The UI primitives are hand-written in a shadcn-style approach rather than generated using the shadcn CLI.
+
+## Future Improvements
+
+- Persistent workflow storage.
+- User authentication and workflow management.
+- Production deployment.
+- More advanced workflow conditions and integrations.
+
+---
+
+**Author:** Manya Wadhwa
+
+**Repository:** https://github.com/manya09921/ai-workflow
